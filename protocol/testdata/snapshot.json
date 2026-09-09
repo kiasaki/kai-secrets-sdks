@@ -1,0 +1,17 @@
+{
+  "dsn": "fixture-app:local:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "values": {
+    "DATABASE_URL": "postgres://user:p@localhost/app",
+    "EMPTY": "",
+    "UNICODE": "héllo 🌿\nline two"
+  },
+  "snapshot": {
+    "version": 1,
+    "application": "fixture-app",
+    "environment": "local",
+    "revision": 7,
+    "nonce": "AAECAwQFBgcICQoL",
+    "ciphertext": "PCCSWpGkgFreBMje46VaV6Gm6EeEHC0ZS13KqmgaZcA7YO6QwKJz9BzLDJmn5lhIzHVCyBeG94MdrQg7NMGgoLl/iT6W8xxDdJcDAoPgLhinBnY+GA86Bpjd6rsX0sRyJw7OK22ggXyr6Qg57w6M"
+  }
+}
