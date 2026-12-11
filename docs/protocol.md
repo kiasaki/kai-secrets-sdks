@@ -13,11 +13,11 @@ Application/environment identifiers contain ASCII letters, digits, underscore or
 Default requests are:
 
 ```text
-https://myst.kiasaki.com/api/v1/applications/{app}/environments/{env}
+https://secrets.kai.cafe/api/v1/applications/{app}/environments/{env}
 https://mystsecrets.s3.us-east-1.amazonaws.com/applications/{app}/{env}.json
 ```
 
-Only app/environment enter the URL. The full DSN and key are never transmitted in request URLs, headers or bodies. SDK API/backup **base** URLs can be overridden explicitly for local development/self-hosting. HTTPS is mandatory except on loopback; URL credentials, queries, fragments and redirects are rejected. No AWS credentials, presigned URL or API discovery is needed by a workload.
+Only app/environment enter the URL. The full DSN and key are never transmitted in request URLs, headers or bodies. SDK API/backup **base** URLs can be overridden explicitly for local development/self-hosting, and `KAI_SECRETS_API_URL` overrides the API base URL at startup. HTTPS is mandatory except on loopback; URL credentials, queries, fragments and redirects are rejected. No AWS credentials, presigned URL or API discovery is needed by a workload.
 
 ## Snapshot v1
 
@@ -35,7 +35,7 @@ The public API and backup object contain this envelope:
 ```
 
 - AES-256-GCM, 32-byte per-app/environment key, fresh 12-byte random nonce and 16-byte tag.
-- AAD: exact UTF-8 `myst:v1:{application}:{environment}:{revision}`, with a positive decimal revision.
+- AAD: exact UTF-8 `myst:v1:{application}:{environment}:{revision}`, with a positive decimal revision. The `myst:` prefix is part of the authenticated data of every stored snapshot, so it keeps its spelling across the service's rename; a client that renamed it could not open anything.
 - Plaintext: one UTF-8 JSON map from variable names to string values. **Both names and values** are encrypted; there is no readable `values` field in the response.
 - Ciphertext field: ciphertext followed by the GCM tag, standard base64 encoded, matching Go's `AEAD.Seal` output and Ruby OpenSSL.
 - Names: `[A-Za-z_][A-Za-z0-9_]{0,127}`. Empty strings, Unicode and newlines are supported; NULs are not.

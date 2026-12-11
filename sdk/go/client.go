@@ -17,13 +17,26 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kiasaki/myst-sdks/protocol"
+	"github.com/kiasaki/kai-secrets-sdks/protocol"
 )
 
 var ErrUnavailable = errors.New("myst: no valid configuration available from API, backup, or cache")
 
+// APIURLVariable overrides the API base URL at startup, so an application can
+// point at another kai secrets instance without a rebuild. Config.APIURL wins
+// over it.
+const APIURLVariable = "KAI_SECRETS_API_URL"
+
+// ErrRetiredAPIURL reports a pinned API origin the service left behind. It is
+// raised when the client is built, not when a load later fails against a host
+// that no longer answers.
+var ErrRetiredAPIURL = errors.New("myst: https://" + retiredHost + " is retired; use " + protocol.DefaultAPIURL + " or set " + APIURLVariable)
+
+// retiredHost is where the hosted API answered before December 2026.
+const retiredHost = "myst.kiasaki.com"
+
 type Config struct {
-	DSN                    string // Required: application:environment:base64-key, copied from Myst.
+	DSN                    string // Required: application:environment:base64-key, copied from kai secrets.
 	APIURL, BackupURL      string // Optional base URL overrides for self-hosting/tests.
 	CacheDir               string // Empty uses the OS cache directory. DisableDisk forbids disk I/O.
 	DisableDisk            bool
@@ -55,6 +68,16 @@ func validURL(raw string) (*url.URL, error) {
 	}
 	return u, nil
 }
+
+// checkAPIURL refuses the origin the hosted service left, by host and not by
+// string, so a path or an explicit port does not slip past it.
+func checkAPIURL(u *url.URL) error {
+	if strings.EqualFold(u.Hostname(), retiredHost) {
+		return ErrRetiredAPIURL
+	}
+	return nil
+}
+
 func New(config Config) (*Client, error) {
 	connection, err := protocol.ParseDSN(config.DSN)
 	if err != nil {
@@ -62,12 +85,19 @@ func New(config Config) (*Client, error) {
 	}
 	config.DSN = "" // Do not retain a second key-bearing representation.
 	if config.APIURL == "" {
+		config.APIURL = os.Getenv(APIURLVariable)
+	}
+	if config.APIURL == "" {
 		config.APIURL = protocol.DefaultAPIURL
 	}
 	if config.BackupURL == "" {
 		config.BackupURL = protocol.DefaultBackupURL
 	}
-	if _, err = validURL(config.APIURL); err != nil {
+	apiURL, err := validURL(config.APIURL)
+	if err != nil {
+		return nil, err
+	}
+	if err = checkAPIURL(apiURL); err != nil {
 		return nil, err
 	}
 	if _, err = validURL(config.BackupURL); err != nil {

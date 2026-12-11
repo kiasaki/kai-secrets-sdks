@@ -13,9 +13,15 @@ require "uri"
 
 module Myst
   class Error < StandardError; end
+  # Raised by Client.new when a caller pins the API origin the hosted service
+  # left in December 2026, so the failure names the replacement instead of
+  # surfacing later as a network error.
+  class RetiredEndpointError < Error; end
   Result = Struct.new(:values, :source, :revision, :fetched_at, keyword_init: true)
   MAX_BYTES = 2 << 20
-  DEFAULT_API_URL = "https://myst.kiasaki.com"
+  API_URL_ENV = "KAI_SECRETS_API_URL"
+  DEFAULT_API_URL = "https://secrets.kai.cafe"
+  RETIRED_HOST = "myst.kiasaki.com"
   DEFAULT_BACKUP_URL = "https://mystsecrets.s3.us-east-1.amazonaws.com"
   IDENTIFIER = /\A[A-Za-z0-9_-]{1,64}\z/
   VARIABLE = /\A[A-Za-z_][A-Za-z0-9_]{0,127}\z/
@@ -63,11 +69,13 @@ module Myst
       new(dsn: ENV["MYST_DSN"])
     end
 
-    def initialize(dsn:, api_url: DEFAULT_API_URL, backup_url: DEFAULT_BACKUP_URL,
+    def initialize(dsn:, api_url: nil, backup_url: DEFAULT_BACKUP_URL,
                    cache_dir: nil, disable_disk: false, ttl: 60, max_stale: 86_400, timeout: 3)
       @application, @environment, @key = Myst.parse_dsn(dsn)
       raise Error, "require positive durations and max_stale >= ttl" unless ttl.positive? && max_stale >= ttl && timeout.positive?
+      api_url = resolve_api_url(api_url)
       validate_url(api_url)
+      refuse_retired(api_url)
       validate_url(backup_url)
       @endpoint = "#{api_url.sub(%r{/+\z}, '')}/api/v1/applications/#{@application}/environments/#{@environment}"
       @backup = "#{backup_url.sub(%r{/+\z}, '')}/applications/#{@application}/#{@environment}.json"
@@ -115,6 +123,17 @@ module Myst
     end
 
     private
+
+    # An explicit base URL wins; otherwise the environment, then the hosted default.
+    def resolve_api_url(api_url)
+      api_url = ENV[API_URL_ENV] if api_url.nil? || api_url.empty?
+      api_url.nil? || api_url.empty? ? DEFAULT_API_URL : api_url
+    end
+
+    def refuse_retired(api_url)
+      return unless URI.parse(api_url).hostname.to_s.casecmp?(RETIRED_HOST)
+      raise RetiredEndpointError, "https://#{RETIRED_HOST} is retired; use #{DEFAULT_API_URL} or set #{API_URL_ENV}"
+    end
 
     def validate_url(raw)
       uri = URI.parse(raw)

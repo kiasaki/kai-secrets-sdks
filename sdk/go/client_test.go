@@ -3,6 +3,7 @@ package myst
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kiasaki/myst-sdks/protocol"
+	"github.com/kiasaki/kai-secrets-sdks/protocol"
 )
 
 func fixture(t *testing.T) (string, protocol.Snapshot) {
@@ -208,7 +209,7 @@ func TestDSNAndURLValidation(t *testing.T) {
 	key, _ := fixture(t)
 	t.Setenv("MYST_ENVIRONMENT", "production") // Cannot override the DSN's environment.
 	c := newClient(t, Config{DSN: "fixture-app:local:" + key, DisableDisk: true})
-	if c.endpoint != "https://myst.kiasaki.com/api/v1/applications/fixture-app/environments/local" {
+	if c.endpoint != "https://secrets.kai.cafe/api/v1/applications/fixture-app/environments/local" {
 		t.Fatal(c.endpoint)
 	}
 	if c.backup != "https://mystsecrets.s3.us-east-1.amazonaws.com/applications/fixture-app/local.json" {
@@ -263,7 +264,7 @@ func TestFromEnvAndDefaultFailover(t *testing.T) {
 	if err != nil || result.Source != "backup" {
 		t.Fatal("default fallback failed", err)
 	}
-	if len(calls) != 2 || calls[0] != "https://myst.kiasaki.com/api/v1/applications/fixture-app/environments/local" || calls[1] != "https://mystsecrets.s3.us-east-1.amazonaws.com/applications/fixture-app/local.json" {
+	if len(calls) != 2 || calls[0] != "https://secrets.kai.cafe/api/v1/applications/fixture-app/environments/local" || calls[1] != "https://mystsecrets.s3.us-east-1.amazonaws.com/applications/fixture-app/local.json" {
 		t.Fatal(calls)
 	}
 }
@@ -289,5 +290,51 @@ func TestValidOlderRemoteCannotRollBackCache(t *testing.T) {
 	res, err := newClient(t, cfg).Load(context.Background())
 	if err != nil || res.Source != "disk" || res.Revision != 7 {
 		t.Fatal("rolled back", res, err)
+	}
+}
+
+func TestAPIURLFromEnvironment(t *testing.T) {
+	key, _ := fixture(t)
+	dsn := "fixture-app:local:" + key
+	t.Setenv(APIURLVariable, "https://secrets.example.test/")
+	c := newClient(t, Config{DSN: dsn, DisableDisk: true})
+	if c.endpoint != "https://secrets.example.test/api/v1/applications/fixture-app/environments/local" {
+		t.Fatal(c.endpoint)
+	}
+	if c.backup != "https://mystsecrets.s3.us-east-1.amazonaws.com/applications/fixture-app/local.json" {
+		t.Fatal("environment override moved the backup base", c.backup)
+	}
+	// A base URL passed in code wins over the environment.
+	if c = newClient(t, Config{DSN: dsn, APIURL: "https://pinned.example.test", DisableDisk: true}); c.endpoint != "https://pinned.example.test/api/v1/applications/fixture-app/environments/local" {
+		t.Fatal(c.endpoint)
+	}
+	// The override is validated like any other base URL.
+	t.Setenv(APIURLVariable, "http://secrets.example.test")
+	if _, err := New(Config{DSN: dsn, DisableDisk: true}); err == nil {
+		t.Fatal("insecure environment override accepted")
+	}
+}
+
+func TestRetiredAPIURLIsNamed(t *testing.T) {
+	key, _ := fixture(t)
+	dsn := "fixture-app:local:" + key
+	for _, cfg := range []Config{
+		{DSN: dsn, APIURL: "https://myst.kiasaki.com", DisableDisk: true},
+		{DSN: dsn, APIURL: "https://MYST.kiasaki.com:8443/base", DisableDisk: true},
+	} {
+		_, err := New(cfg)
+		if !errors.Is(err, ErrRetiredAPIURL) {
+			t.Fatalf("retired URL accepted or reported without a name: %v", err)
+		}
+		if !strings.Contains(err.Error(), "https://secrets.kai.cafe") || !strings.Contains(err.Error(), APIURLVariable) {
+			t.Fatal("retired endpoint error does not name the replacement and the override:", err)
+		}
+		if strings.Contains(err.Error(), key) {
+			t.Fatal("retired endpoint error leaked the key")
+		}
+	}
+	t.Setenv(APIURLVariable, "https://myst.kiasaki.com")
+	if _, err := New(Config{DSN: dsn, DisableDisk: true}); !errors.Is(err, ErrRetiredAPIURL) {
+		t.Fatalf("retired URL from the environment accepted unnamed: %v", err)
 	}
 }

@@ -5,7 +5,11 @@ import (
 	"strings"
 )
 
-const DefaultAPIURL = "https://myst.kiasaki.com"
+// DefaultAPIURL is the hosted kai secrets API. It moved here from
+// https://myst.kiasaki.com when the service was renamed; the wire format did
+// not move with it.
+const DefaultAPIURL = "https://secrets.kai.cafe"
+
 const DefaultBackupURL = "https://mystsecrets.s3.us-east-1.amazonaws.com"
 
 var ErrDSN = errors.New("invalid Myst DSN: expected application:environment:base64-key")

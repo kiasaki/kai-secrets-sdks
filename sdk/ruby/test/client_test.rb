@@ -10,15 +10,14 @@ class MystClientTest < Minitest::Test
   def setup
     @dir = Dir.mktmpdir("myst-test-")
     @servers = []
-    @old_env = ENV.to_h.slice("MYST_DSN", "MYST_ENVIRONMENT")
-    ENV.delete("MYST_DSN")
-    ENV.delete("MYST_ENVIRONMENT")
+    @old_env = ENV.to_h.slice("MYST_DSN", "MYST_ENVIRONMENT", "KAI_SECRETS_API_URL")
+    %w[MYST_DSN MYST_ENVIRONMENT KAI_SECRETS_API_URL].each { |key| ENV.delete(key) }
   end
 
   def teardown
     @servers.each { |server, thread| server.close; thread.kill; thread.join }
     FileUtils.remove_entry(@dir)
-    %w[MYST_DSN MYST_ENVIRONMENT].each { |key| @old_env.key?(key) ? ENV[key] = @old_env[key] : ENV.delete(key) }
+    %w[MYST_DSN MYST_ENVIRONMENT KAI_SECRETS_API_URL].each { |key| @old_env.key?(key) ? ENV[key] = @old_env[key] : ENV.delete(key) }
   end
 
   def server(&response)
@@ -147,6 +146,27 @@ class MystClientTest < Minitest::Test
     assert_raises(ArgumentError) { Myst::Client.new(dsn: FIXTURE["dsn"], environment: "production") }
   end
 
+  def test_api_url_from_environment
+    ENV["KAI_SECRETS_API_URL"] = "https://secrets.example.test/"
+    client = Myst::Client.new(dsn: FIXTURE["dsn"], disable_disk: true)
+    assert_equal "https://secrets.example.test/api/v1/applications/fixture-app/environments/local", client.instance_variable_get(:@endpoint)
+    pinned = Myst::Client.new(dsn: FIXTURE["dsn"], api_url: "https://pinned.example.test", disable_disk: true)
+    assert_equal "https://pinned.example.test/api/v1/applications/fixture-app/environments/local", pinned.instance_variable_get(:@endpoint)
+    ENV["KAI_SECRETS_API_URL"] = "http://secrets.example.test"
+    assert_raises(Myst::Error) { Myst::Client.new(dsn: FIXTURE["dsn"], disable_disk: true) }
+  end
+
+  def test_retired_endpoint_is_named
+    ["https://myst.kiasaki.com", "https://MYST.kiasaki.com:8443/base"].each do |url|
+      error = assert_raises(Myst::RetiredEndpointError) { Myst::Client.new(dsn: FIXTURE["dsn"], api_url: url, disable_disk: true) }
+      assert_includes error.message, "https://secrets.kai.cafe"
+      assert_includes error.message, "KAI_SECRETS_API_URL"
+      refute_includes error.message, FIXTURE["key"]
+    end
+    ENV["KAI_SECRETS_API_URL"] = "https://myst.kiasaki.com"
+    assert_raises(Myst::RetiredEndpointError) { Myst::Client.new(dsn: FIXTURE["dsn"], disable_disk: true) }
+  end
+
   def test_defaults_from_env_and_failover
     assert_raises(Myst::Error) { Myst::Client.from_env }
     ENV["MYST_DSN"] = FIXTURE["dsn"]
@@ -160,9 +180,9 @@ class MystClientTest < Minitest::Test
       assert_equal :backup, loaded.source
       assert_equal FIXTURE["values"], loaded.values
     end
-    assert_equal ["https://myst.kiasaki.com/api/v1/applications/fixture-app/environments/local", "https://mystsecrets.s3.us-east-1.amazonaws.com/applications/fixture-app/local.json"], calls
+    assert_equal ["https://secrets.kai.cafe/api/v1/applications/fixture-app/environments/local", "https://mystsecrets.s3.us-east-1.amazonaws.com/applications/fixture-app/local.json"], calls
     production = Myst::Client.new(dsn: "fixture-app:production:#{FIXTURE['key']}", disable_disk: true)
-    assert_equal "https://myst.kiasaki.com/api/v1/applications/fixture-app/environments/production", production.instance_variable_get(:@endpoint)
+    assert_equal "https://secrets.kai.cafe/api/v1/applications/fixture-app/environments/production", production.instance_variable_get(:@endpoint)
     assert_equal "https://mystsecrets.s3.us-east-1.amazonaws.com/applications/fixture-app/production.json", production.instance_variable_get(:@backup)
   end
 end
