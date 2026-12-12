@@ -319,6 +319,43 @@ class MystFlagsTest < Minitest::Test
     assert_raises(Myst::RetiredEndpointError) { Myst::Flags.new(dsn: DSN, disable_metrics: true) }
   end
 
+  # The stream to a real host carries the same finding as any other client: a
+  # certificate this process does not trust is refused, not accepted silently.
+  # A local self-signed server is the cheapest way to prove verification is on.
+  def test_tls_verifies_the_server_certificate
+    key = OpenSSL::PKey::RSA.new(2048)
+    cert = OpenSSL::X509::Certificate.new
+    cert.version = 2
+    cert.serial = 1
+    cert.subject = OpenSSL::X509::Name.parse("/CN=localhost")
+    cert.issuer = cert.subject
+    cert.public_key = key.public_key
+    cert.not_before = Time.now - 60
+    cert.not_after = Time.now + 3600
+    cert.sign(key, OpenSSL::Digest.new("SHA256"))
+    context = OpenSSL::SSL::SSLContext.new
+    context.cert = cert
+    context.key = key
+
+    tcp = TCPServer.new("127.0.0.1", 0)
+    listener = Thread.new do
+      raw = tcp.accept
+      ssl = OpenSSL::SSL::SSLSocket.new(raw, context)
+      ssl.accept
+    rescue StandardError
+      nil
+    ensure
+      ssl.close rescue nil
+    end
+
+    io = Socket.tcp("127.0.0.1", tcp.addr[1], connect_timeout: 2)
+    assert_raises(OpenSSL::SSL::SSLError) { Myst::Flags::Stream.start_tls(io, "localhost", 2) }
+  ensure
+    tcp&.close
+    listener&.kill
+    listener&.join
+  end
+
   def test_snapshot_stream_push_and_ignored_older_version
     live = server(snapshot(7, [checkout(0)]))
     flags = client(live, disable_metrics: true)

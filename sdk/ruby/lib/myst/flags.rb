@@ -209,6 +209,9 @@ module Myst
     # back when the socket under it does.
     def watch(socket)
       @socket_lock.synchronize { @socket = socket }
+      # A connection is young whatever the last one did: the idle check below
+      # must not close a socket that has not had its first frame yet.
+      @last_frame_at = monotonic
       reader = Thread.new { read_stream(socket) }
       while reader.alive?
         if stopped? || monotonic - @last_frame_at > IDLE_TIMEOUT
@@ -423,15 +426,23 @@ module Myst
       end
 
       def self.start_tls(io, host, timeout)
-        ssl = OpenSSL::SSL::SSLSocket.new(io, OpenSSL::SSL::SSLContext.new)
-        ssl.hostname = host # SNI; the certificate is verified against it.
+        # set_params turns on peer verification against the system trust store,
+        # and the hostname below becomes both SNI and the name the certificate
+        # is checked against: a stream to secrets.kai.cafe must not accept
+        # another origin's certificate.
+        context = OpenSSL::SSL::SSLContext.new
+        context.set_params
+        ssl = OpenSSL::SSL::SSLSocket.new(io, context)
+        ssl.hostname = host
         ssl.sync_close = true
         deadline = now + timeout
         loop do
           case ssl.connect_nonblock(exception: false)
           when :wait_readable then wait(ssl.io, :read, deadline)
           when :wait_writable then wait(ssl.io, :write, deadline)
-          else return ssl
+          else
+            ssl.post_connection_check(host)
+            return ssl
           end
         end
       rescue StandardError
