@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -410,4 +411,26 @@ func BenchmarkEnabledParallel(b *testing.B) {
 			}
 		}
 	})
+}
+
+// BenchmarkEnabledLongAllowlist is the worst case the model permits: the
+// subject is not on a full allowlist, so the scan runs to its end before the
+// rollout decides.
+func BenchmarkEnabledLongAllowlist(b *testing.B) {
+	allow := make([]string, 1000)
+	for i := range allow {
+		allow[i] = "member-" + strconv.Itoa(i)
+	}
+	flags, err := NewFlags(FlagsConfig{DSN: flagTestDSN, Source: &fakeFlagSource{set: flagSet(7,
+		protocol.Flag{Key: "checkout-v2", Enabled: true, Percentage: 5550, Allow: allow},
+	)}})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer flags.Close()
+	ctx := context.Background()
+	b.ReportAllocs()
+	for b.Loop() {
+		flags.Enabled(ctx, "checkout-v2", "not-on-the-list")
+	}
 }

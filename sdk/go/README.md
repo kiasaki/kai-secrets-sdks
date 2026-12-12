@@ -81,7 +81,7 @@ flags, err := myst.NewFlags(myst.FlagsConfig{DSN: os.Getenv("MYST_DSN")})
 if err != nil { return err } // Only a malformed DSN or URL; an unreachable server is not an error.
 defer flags.Close()
 
-if flags.Enabled(ctx, "checkout-v2", userID) { // no I/O; a map lookup and one sha256
+if flags.Enabled(ctx, "checkout-v2", userID) { // no I/O; a lookup, a scan, one sha256
     // new checkout
 }
 ```
