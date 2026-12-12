@@ -1,0 +1,31 @@
+{
+  "bucket_max": 10000,
+  "buckets": [
+    {"flag_key": "checkout-v2", "subject": "user-123", "value": 5140161448242440098, "bucket": 98},
+    {"flag_key": "checkout-v2", "subject": "user-456", "value": 8475682109916789915, "bucket": 9915},
+    {"flag_key": "checkout-v2", "subject": "alice@example.com", "value": 14123066575807576281, "bucket": 6281},
+    {"flag_key": "new-nav", "subject": "user-123", "value": 15986794440699338610, "bucket": 8610},
+    {"flag_key": "new-nav", "subject": "tenant-42", "value": 2390610086372472851, "bucket": 2851},
+    {"flag_key": "empty-subject", "subject": "", "value": 10272727090555758478, "bucket": 8478}
+  ],
+  "evaluations": [
+    {"name": "bucket 98 is out at 98", "flag_key": "checkout-v2", "subject": "user-123", "enabled": true, "default": false, "percentage": 98, "allow": [], "want": false},
+    {"name": "bucket 98 is in at 99", "flag_key": "checkout-v2", "subject": "user-123", "enabled": true, "default": false, "percentage": 99, "allow": [], "want": true},
+    {"name": "bucket 9915 is out at 9915", "flag_key": "checkout-v2", "subject": "user-456", "enabled": true, "default": false, "percentage": 9915, "allow": [], "want": false},
+    {"name": "bucket 9915 is in at 9916", "flag_key": "checkout-v2", "subject": "user-456", "enabled": true, "default": false, "percentage": 9916, "allow": [], "want": true},
+    {"name": "zero percent is off even at bucket 98", "flag_key": "checkout-v2", "subject": "user-123", "enabled": true, "default": false, "percentage": 0, "allow": [], "want": false},
+    {"name": "full percent is on", "flag_key": "checkout-v2", "subject": "user-456", "enabled": true, "default": false, "percentage": 10000, "allow": [], "want": true},
+    {"name": "5550 in for user-123", "flag_key": "checkout-v2", "subject": "user-123", "enabled": true, "default": false, "percentage": 5550, "allow": [], "want": true},
+    {"name": "5550 out for user-456", "flag_key": "checkout-v2", "subject": "user-456", "enabled": true, "default": false, "percentage": 5550, "allow": [], "want": false},
+    {"name": "5550 out for alice", "flag_key": "checkout-v2", "subject": "alice@example.com", "enabled": true, "default": false, "percentage": 5550, "allow": [], "want": false},
+    {"name": "allowlist beats the percentage", "flag_key": "checkout-v2", "subject": "user-456", "enabled": true, "default": false, "percentage": 0, "allow": ["user-456"], "want": true},
+    {"name": "allowlist does not reach another subject", "flag_key": "checkout-v2", "subject": "user-123", "enabled": true, "default": false, "percentage": 0, "allow": ["user-456"], "want": false},
+    {"name": "disabled serves the off variation on", "flag_key": "checkout-v2", "subject": "user-123", "enabled": false, "default": true, "percentage": 10000, "allow": [], "want": true},
+    {"name": "disabled serves the off variation off", "flag_key": "checkout-v2", "subject": "user-123", "enabled": false, "default": false, "percentage": 10000, "allow": [], "want": false},
+    {"name": "empty allowlist is empty", "flag_key": "new-nav", "subject": "tenant-42", "enabled": true, "default": false, "percentage": 2851, "allow": [], "want": false},
+    {"name": "empty subject buckets as the empty string", "flag_key": "empty-subject", "subject": "", "enabled": true, "default": false, "percentage": 8479, "allow": [], "want": true}
+  ],
+  "tokens": [
+    {"application": "42", "environment": "production", "key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "token": "fl1_5moiI-gC8eMEdq9U6LwK2zqgyG7pe4MZ5_bjSt-VJ5s"}
+  ]
+}

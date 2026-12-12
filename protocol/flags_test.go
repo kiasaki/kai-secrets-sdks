@@ -3,63 +3,85 @@ package protocol
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
+	"os"
 	"testing"
 )
 
-// The vectors are the contract's: docs/feature-flags.md (kai secrets) and
-// docs/protocol.md (this repo) print the same table, and the Ruby SDK will
-// have to reproduce it byte for byte.
+// flagVectors is the shared contract with the other SDKs: the same file is
+// read by protocol/flags_test.go here and sdk/ruby/test/flags_test.rb, so one
+// artifact proves both languages bucket, evaluate and derive tokens alike. The
+// values are the ones docs/protocol.md prints; a change is a wire change.
+type flagVectors struct {
+	BucketMax   int              `json:"bucket_max"`
+	Buckets     []flagBucketCase `json:"buckets"`
+	Evaluations []flagEvalCase   `json:"evaluations"`
+	Tokens      []flagTokenCase  `json:"tokens"`
+}
+
+type flagBucketCase struct {
+	FlagKey string `json:"flag_key"`
+	Subject string `json:"subject"`
+	Value   uint64 `json:"value"` // the first eight bytes, big-endian
+	Bucket  int    `json:"bucket"`
+}
+
+type flagEvalCase struct {
+	Name       string   `json:"name"`
+	FlagKey    string   `json:"flag_key"`
+	Subject    string   `json:"subject"`
+	Enabled    bool     `json:"enabled"`
+	Default    bool     `json:"default"`
+	Percentage int      `json:"percentage"`
+	Allow      []string `json:"allow"`
+	Want       bool     `json:"want"`
+}
+
+type flagTokenCase struct {
+	Application string `json:"application"`
+	Environment string `json:"environment"`
+	Key         string `json:"key"`
+	Token       string `json:"token"`
+}
+
+func loadFlagVectors(t *testing.T) flagVectors {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/flag-vectors.json")
+	if err != nil {
+		t.Fatalf("shared flag vectors: %v", err)
+	}
+	var vectors flagVectors
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatalf("shared flag vectors: %v", err)
+	}
+	if len(vectors.Buckets) == 0 || len(vectors.Evaluations) == 0 || len(vectors.Tokens) == 0 {
+		t.Fatalf("shared flag vectors are empty: %d buckets, %d evaluations, %d tokens", len(vectors.Buckets), len(vectors.Evaluations), len(vectors.Tokens))
+	}
+	return vectors
+}
+
 func TestFlagBucketVectors(t *testing.T) {
-	for _, c := range []struct {
-		flagKey, subject string
-		value            uint64
-		bucket           int
-	}{
-		{"checkout-v2", "user-123", 5140161448242440098, 98},
-		{"checkout-v2", "user-456", 8475682109916789915, 9915},
-		{"checkout-v2", "alice@example.com", 14123066575807576281, 6281},
-		{"new-nav", "user-123", 15986794440699338610, 8610},
-		{"new-nav", "tenant-42", 2390610086372472851, 2851},
-		{"empty-subject", "", 10272727090555758478, 8478},
-	} {
-		sum := sha256.Sum256([]byte(c.flagKey + "\x00" + c.subject))
-		if value := binary.BigEndian.Uint64(sum[:8]); value != c.value {
-			t.Errorf("%s/%q value = %d, want %d", c.flagKey, c.subject, value, c.value)
+	vectors := loadFlagVectors(t)
+	if vectors.BucketMax != FlagBucketMax {
+		t.Fatalf("vector bucket max = %d, want %d", vectors.BucketMax, FlagBucketMax)
+	}
+	for _, c := range vectors.Buckets {
+		sum := sha256.Sum256([]byte(c.FlagKey + "\x00" + c.Subject))
+		if value := binary.BigEndian.Uint64(sum[:8]); value != c.Value {
+			t.Errorf("%s/%q value = %d, want %d", c.FlagKey, c.Subject, value, c.Value)
 		}
-		if got := Bucket(c.flagKey, c.subject); got != c.bucket {
-			t.Errorf("%s/%q bucket = %d, want %d", c.flagKey, c.subject, got, c.bucket)
+		if got := Bucket(c.FlagKey, c.Subject); got != c.Bucket {
+			t.Errorf("%s/%q bucket = %d, want %d", c.FlagKey, c.Subject, got, c.Bucket)
 		}
 	}
 }
 
 func TestFlagBucketBoundaries(t *testing.T) {
-	for _, c := range []struct {
-		name         string
-		key, subject string
-		enabled, def bool
-		pct          int
-		allow        []string
-		want         bool
-	}{
-		{name: "bucket 98 is out at 98", key: "checkout-v2", subject: "user-123", enabled: true, pct: 98, want: false},
-		{name: "bucket 98 is in at 99", key: "checkout-v2", subject: "user-123", enabled: true, pct: 99, want: true},
-		{name: "bucket 9915 is out at 9915", key: "checkout-v2", subject: "user-456", enabled: true, pct: 9915, want: false},
-		{name: "bucket 9915 is in at 9916", key: "checkout-v2", subject: "user-456", enabled: true, pct: 9916, want: true},
-		{name: "zero percent is off even at bucket 98", key: "checkout-v2", subject: "user-123", enabled: true, pct: 0, want: false},
-		{name: "full percent is on", key: "checkout-v2", subject: "user-456", enabled: true, pct: 10000, want: true},
-		{name: "5550 in for user-123", key: "checkout-v2", subject: "user-123", enabled: true, pct: 5550, want: true},
-		{name: "5550 out for user-456", key: "checkout-v2", subject: "user-456", enabled: true, pct: 5550, want: false},
-		{name: "5550 out for alice", key: "checkout-v2", subject: "alice@example.com", enabled: true, pct: 5550, want: false},
-		{name: "allowlist beats the percentage", key: "checkout-v2", subject: "user-456", enabled: true, pct: 0, allow: []string{"user-456"}, want: true},
-		{name: "allowlist does not reach another subject", key: "checkout-v2", subject: "user-123", enabled: true, pct: 0, allow: []string{"user-456"}, want: false},
-		{name: "disabled serves the off variation on", key: "checkout-v2", subject: "user-123", enabled: false, def: true, pct: 10000, want: true},
-		{name: "disabled serves the off variation off", key: "checkout-v2", subject: "user-123", enabled: false, def: false, pct: 10000, want: false},
-		{name: "nil allowlist is empty", key: "new-nav", subject: "tenant-42", enabled: true, pct: 2851, want: false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			flag := Flag{Key: c.key, Enabled: c.enabled, Default: c.def, Percentage: c.pct, Allow: c.allow}
-			if got := flag.EnabledFor(c.subject); got != c.want {
-				t.Fatalf("%s/%q at %d = %v, want %v", c.key, c.subject, c.pct, got, c.want)
+	for _, c := range loadFlagVectors(t).Evaluations {
+		t.Run(c.Name, func(t *testing.T) {
+			flag := Flag{Key: c.FlagKey, Enabled: c.Enabled, Default: c.Default, Percentage: c.Percentage, Allow: c.Allow}
+			if got := flag.EnabledFor(c.Subject); got != c.Want {
+				t.Fatalf("%s/%q at %d = %v, want %v", c.FlagKey, c.Subject, c.Percentage, got, c.Want)
 			}
 		})
 	}
@@ -67,23 +89,25 @@ func TestFlagBucketBoundaries(t *testing.T) {
 
 // One subject, two flags, independent rolls: the key is inside the hash.
 func TestFlagBucketDecorrelatesFlags(t *testing.T) {
-	if Bucket("checkout-v2", "user-123") == Bucket("new-nav", "user-123") {
+	vector := loadFlagVectors(t).Buckets[0]
+	other := vector.FlagKey + "-other"
+	if Bucket(vector.FlagKey, vector.Subject) == Bucket(other, vector.Subject) {
 		t.Fatal("one subject bucketed the same under two flags")
 	}
 }
 
 func TestFlagTokenVector(t *testing.T) {
-	// The key is the fixture's public test key: 32 zero bytes, standard padded
-	// base64. HMAC key is that text, not the decoded bytes.
-	const key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-	if got, want := FlagToken("42", "production", key), "fl1_5moiI-gC8eMEdq9U6LwK2zqgyG7pe4MZ5_bjSt-VJ5s"; got != want {
-		t.Fatalf("FlagToken = %q, want %q", got, want)
-	}
-	if FlagToken("42", "staging", key) == FlagToken("42", "production", key) {
-		t.Fatal("token does not depend on the environment")
-	}
-	if FlagToken("43", "production", key) == FlagToken("42", "production", key) {
-		t.Fatal("token does not depend on the application")
+	for _, c := range loadFlagVectors(t).Tokens {
+		got := FlagToken(c.Application, c.Environment, c.Key)
+		if got != c.Token {
+			t.Fatalf("FlagToken(%s, %s) = %q, want %q", c.Application, c.Environment, got, c.Token)
+		}
+		if FlagToken(c.Application, c.Environment+"-other", c.Key) == got {
+			t.Fatal("token does not depend on the environment")
+		}
+		if FlagToken(c.Application+"-other", c.Environment, c.Key) == got {
+			t.Fatal("token does not depend on the application")
+		}
 	}
 }
 

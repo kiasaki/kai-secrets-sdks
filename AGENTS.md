@@ -6,7 +6,8 @@ The public Go and Ruby clients for kai secrets (`https://secrets.kai.cafe`) and 
 
 - `protocol/` is the wire format: AES-256-GCM snapshots, DSN parsing, and the AAD
   `myst:v1:{application}:{environment}:{revision}`. `sdk/go` and `sdk/ruby` mirror
-  each other, and both verify `protocol/testdata/snapshot.json`, so a protocol
+  each other, and both verify `protocol/testdata/snapshot.json` and read the
+  shared flag vectors in `protocol/testdata/flag-vectors.json`, so a protocol
   change lands in the three of them together.
 - `make test` runs gofmt, vet, the Go suites with `-race` and the Ruby suite. CI
   (`.github/workflows/check.yml`) runs the same, then `gem build`.

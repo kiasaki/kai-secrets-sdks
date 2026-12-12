@@ -135,8 +135,15 @@ on     = bucket < percentage      // strict
 The evaluation order is: a key missing from the snapshot answers the SDK's
 fallback (`false` by default); an allowlisted subject serves `true`; a flag that
 is not `enabled` serves its `default` (the off variation); otherwise the bucket
-decides. `protocol/flags_test.go` carries the six vectors (bucket 98, 9915,
-6281, 8610, 2851, 8478) and the strict-boundary cases a new SDK must reproduce.
+decides.
+
+[`protocol/testdata/flag-vectors.json`](../protocol/testdata/flag-vectors.json)
+is the shared artifact: the six bucket vectors (bucket 98, 9915, 6281, 8610,
+2851, 8478) with the hash values behind them, the strict-boundary and allowlist
+cases, and the worked token above. Both SDKs' suites read that one file —
+`protocol/flags_test.go` and the Ruby SDK's `sdk/ruby/test/flags_test.rb` — so a
+disagreement between Go and Ruby fails a test rather than surfacing as two
+applications that rollout differently. A new SDK reproduces the same file.
 
 ## Boundaries encryption cannot solve
 

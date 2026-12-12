@@ -3,9 +3,11 @@
 require "base64"
 require "digest"
 require "fileutils"
+require "io/wait"
 require "json"
 require "net/http"
 require "openssl"
+require "socket"
 require "tempfile"
 require "time"
 require "timeout"
@@ -206,3 +208,5 @@ module Myst
     end
   end
 end
+
+require_relative "myst/flags"
