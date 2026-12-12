@@ -70,4 +70,37 @@ Both URLs are bases; the SDK appends the application/environment path. HTTPS is 
 
 Default failure order: API, backup, last valid memory/disk cache. Invalid or oversized responses cannot poison the cache. No valid source returns `ErrUnavailable`, never an invented empty configuration. Context cancellation and per-source timeouts are honored.
 
+## Feature flags
+
+Flags are the environment's rollout rules, evaluated in this SDK from a plaintext
+snapshot held in memory. `NewFlags` fetches the snapshot, opens the WebSocket
+that pushes replacements and counts evaluations for the metrics endpoint:
+
+```go
+flags, err := myst.NewFlags(myst.FlagsConfig{DSN: os.Getenv("MYST_DSN")})
+if err != nil { return err } // Only a malformed DSN or URL; an unreachable server is not an error.
+defer flags.Close()
+
+if flags.Enabled(ctx, "checkout-v2", userID) { // no I/O; a map lookup and one sha256
+    // new checkout
+}
+```
+
+`Enabled(ctx, key, subject)` is the whole read path: `subject` is any stable id
+the application chooses (a user, tenant or device id — never an email or a
+name), and a key the snapshot does not carry answers the client's `Fallback`,
+`false` unless set. `Close()` stops the stream and flushes the counters once.
+
+An unreachable service never stops startup: construction gives up after 2 s and
+every key answers the fallback, so the application runs and the stream retries
+behind it. While the stream is down the last snapshot keeps serving
+indefinitely — stale beats failed — and a flag added while the process was down
+arrives with the next fetch.
+
+`myst.FlagsConfig` also carries `APIURL` (same rules as `Config.APIURL`),
+`Timeout`, `ReconnectMin`/`ReconnectMax`, `ConnectTimeout`, `IdleTimeout`,
+`FlushInterval`, `DisableMetrics`, `Fallback`, `Now` and `Source`. `Source` is
+the transport seam (`Snapshot(ctx)` plus `Watch(ctx, update)`), so a test or an
+application with its own transport runs the whole client without a server.
+
 Requires Go 1.26.1+. The SDK and its shared `protocol` package use only the standard library. See [protocol](../../docs/protocol.md) for encryption, freshness, and offline-revocation boundaries.

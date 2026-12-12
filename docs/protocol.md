@@ -52,6 +52,92 @@ Disk identity hashes the derived API URL together with the key. Content is `{ "s
 
 Injection is explicit and intended for boot before threads/goroutines. Existing process variables are preserved by default; deleted keys are not automatically unset. Prefer returned maps when atomic application-level configuration is needed.
 
+## Feature flags
+
+Flags are rollout rules, plaintext and outside the snapshot envelope above: the
+service stores them, and every SDK evaluates them locally from a snapshot held
+in memory. `protocol/flags.go` holds the shared pieces — `Bucket`, `Flag`,
+`FlagSet`, `FlagToken` — and the full model lives in kai secrets'
+`docs/feature-flags.md`.
+
+### Authorisation
+
+The three flag endpoints take a bearer token derived from the environment's DSN
+key, so the key itself never travels and the token opens nothing else:
+
+```text
+token = "fl1_" + base64url-nopad(HMAC-SHA256(key, "myst:flags:v1:" + application + ":" + environment))
+```
+
+`key` is the DSN's key field as written (standard padded base64). A worked
+vector, for application `42`, environment `production`, and the public test key
+`AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=`:
+
+```text
+Authorization: Bearer fl1_5moiI-gC8eMEdq9U6LwK2zqgyG7pe4MZ5_bjSt-VJ5s
+```
+
+There is no rotation: an environment's key is fixed for its lifetime, so a new
+DSN is a new environment and every stream for the old one drops.
+
+### Endpoints
+
+```text
+GET  https://secrets.kai.cafe/api/v1/applications/{app}/environments/{env}/flags
+GET  https://secrets.kai.cafe/api/v1/applications/{app}/environments/{env}/flags/stream
+POST https://secrets.kai.cafe/api/v1/applications/{app}/environments/{env}/flag-metrics
+```
+
+The snapshot answers `{"version": 7, "flags": [{"key": "checkout-v2",
+"description": "New checkout", "enabled": true, "default": false,
+"percentage": 5550, "allow": ["user-123"]}]}`, sorted by key, `allow` always an
+array. It carries `ETag: "7"`, and `If-None-Match` against the current version
+answers `304` with no body. `version` is per application/environment, starts at
+0 and is bumped by every create, update and delete.
+
+The stream is a WebSocket upgrade on the same listener and port, with the same
+bearer token on the handshake and no query-string credential. Every message is a
+full snapshot, never a delta:
+
+```json
+{"type": "flags", "version": 8, "flags": []}
+```
+
+The first message after the handshake replaces the client's state whatever its
+version (an environment can be deleted and recreated underneath it); every later
+message applies only when `version` is greater. The server pings every 20 s
+(the client answers a pong) and closes with 1000 on shutdown. Snapshots are
+small (≤ 200 flags), which is why a delta is not worth the second state machine.
+
+Metrics are counters the SDK accumulates locally:
+
+```json
+{"day": "2026-12-11",
+ "counts": [{"key": "checkout-v2", "true": 120, "false": 41, "missing": 0}]}
+```
+
+`day` is the SDK's UTC date at flush time and `missing` counts calls for keys the
+snapshot did not carry. The intake answers `204`, refuses more than 500 entries,
+and a batch is never retried: a failed flush is dropped silently.
+
+### Bucketing
+
+The bucket is specified here rather than inherited from any language, because
+every SDK has to agree to the bit:
+
+```text
+h      = sha256("<flag key>" + "\x00" + "<subject id>")
+value  = the first 8 bytes of h, as an unsigned 64-bit big-endian integer
+bucket = value % 10000
+on     = bucket < percentage      // strict
+```
+
+The evaluation order is: a key missing from the snapshot answers the SDK's
+fallback (`false` by default); an allowlisted subject serves `true`; a flag that
+is not `enabled` serves its `default` (the off variation); otherwise the bucket
+decides. `protocol/flags_test.go` carries the six vectors (bucket 98, 9915,
+6281, 8610, 2851, 8478) and the strict-boundary cases a new SDK must reproduce.
+
 ## Boundaries encryption cannot solve
 
 - **Server compromise:** Myst is not zero-knowledge. The server can unwrap keys to implement authorized value updates and administrator-only reveals. Protect the server, database and operator key separately.
