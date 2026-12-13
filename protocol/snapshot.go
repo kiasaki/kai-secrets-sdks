@@ -1,4 +1,4 @@
-// Package protocol defines Myst's versioned, language-independent encrypted snapshot.
+// Package protocol defines kai secrets' versioned, language-independent encrypted snapshot.
 package protocol
 
 import (
@@ -54,6 +54,10 @@ func aead(key string) (cipher.AEAD, error) {
 	}
 	return cipher.NewGCM(block)
 }
+
+// The wire format's prefix is sealed into every published snapshot's
+// authenticator: it keeps the spelling the format was defined with, because a
+// reader has to open what the writer already wrote.
 func (s Snapshot) aad() []byte {
 	return fmt.Appendf(nil, "myst:v1:%s:%s:%d", s.Application, s.Environment, s.Revision)
 }

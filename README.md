@@ -4,7 +4,7 @@ Go and Ruby clients for [kai secrets](https://secrets.kai.cafe), an encrypted ap
 
 The service and these SDKs were called Myst until December 2026. The repository and the Go module path moved with the rename; a short list of names stayed, because a stored secret depends on them. See [what did not move](#what-did-not-move).
 
-This repository contains only the SDKs, their shared snapshot protocol, documentation, and tests. No server code or runtime credentials are included.
+This repository contains only the SDKs, their shared snapshot protocol, documentation, and tests. No server code or runtime credentials are included. It is a mirror: the source lives in `sdks/secrets/` of the Kai monorepo, which publishes every change on its `main` here and tags a release `vX.Y.Z` here when it tags `sdks/secrets/vX.Y.Z`. Do not open changes against this repository.
 
 ## Go
 

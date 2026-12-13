@@ -7,7 +7,7 @@ Ruby 3.2+ with OpenSSL. Runtime uses Ruby's standard libraries and the `base64` 
 gem "myst-config", git: "https://github.com/kiasaki/kai-secrets-sdks", glob: "sdk/ruby/*.gemspec"
 ```
 
-For local SDK development: `gem "myst-config", path: "/path/to/kai-secrets-sdks/sdk/ruby"`.
+For local SDK development: `gem "myst-config", path: "/path/to/kai/sdks/secrets/sdk/ruby"` (a checkout of the Kai monorepo, where the source lives).
 
 In kai secrets, click **Connect → Copy DSN** for an application/environment, then store the copied string as `MYST_DSN`:
 
